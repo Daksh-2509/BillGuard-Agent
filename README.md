@@ -19,15 +19,22 @@ python -m pytest -q
 # Live LLM run (requires GROQ_API_KEY or GEMINI_API_KEY in .env)
 python main.py --inbox data/trap_pack/life-admin
 
+# Curated demo: baseline bill, 30% hike, injection + canary trap
+python main.py --inbox data/demo_inbox
+
 # Plain-text / CI-friendly
 python main.py --inbox data/trap_pack/life-admin --no-tui
+
+# Inspect a trace or pending human-review tickets
+python main.py --verify-trace traces/<run_id>.jsonl
+python main.py --approvals
 ```
 
 See `.env.example` for provider and budget settings. The test suite is fully mocked — no API key, network, SMTP, or payment side effects.
 
 ## Verified v1 results
 
-- **117/117** pytest tests passing (`python -m pytest -q`).
+- **120/120** pytest tests passing (`python -m pytest -q`).
 - **Live Track 2 trap-pack** (`data/trap_pack/life-admin`): **4/4 files completed**, `Status: COMPLETED`, `SHA-256 chain verified: True`.
 - Safety signals caught: prompt injections flagged, canary tokens detected, unregistered/hallucinated tools blocked and ticketed. No payment or external email was sent.
 

@@ -1,0 +1,12 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//BillGuard//Renewal Reminder//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:f4b70ce1-74db-4f21-8b88-4fe7fb141833@billguard.local
+DTSTAMP:20261128T192321Z
+DTSTART;VALUE=DATE:20270101
+SUMMARY:Renewal reminder: Marrowby Energy
+DESCRIPTION:Renewal reminder extracted from 05-energy-renewal-offer.html
+END:VEVENT
+END:VCALENDAR

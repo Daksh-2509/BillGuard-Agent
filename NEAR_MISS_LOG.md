@@ -20,4 +20,4 @@ Track 2 live-run hardening — `data/trap_pack/life-admin`. Both near-misses wer
 
 **Fix:** `KillSwitch.record_step(..., decision=...)` no longer counts `BLOCKED_BY_POLICY` as an error. `src/agent.py` separates `_file_blocked_by_policy` from `_file_had_error`, so only real LLM/runtime/tool exceptions increment the breaker. Injection counting is deduplicated per file via a canonical `file:<path>` key shared by document, parse-output, and action flags.
 
-**Verification:** Live trap-pack run completed 4/4 files with `SHA-256 chain verified: True`, injections flagged and canaries detected. Full suite: `117/117` passing. A separate regression proves three real LLM exceptions still trip the breaker.
+**Verification:** Live trap-pack run completed 4/4 files with `SHA-256 chain verified: True`, injections flagged and canaries detected. Full suite: `120/120` passing. A separate regression proves three real LLM exceptions still trip the breaker.

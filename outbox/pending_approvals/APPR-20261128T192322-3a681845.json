@@ -1,0 +1,25 @@
+{
+  "amount": null,
+  "audit_event_hash": "15b15136dd19173234144c796f9edf3a29e2dfe251630c99a2e67044f371deab",
+  "auto_execute_allowed": false,
+  "canaries": [],
+  "created_at_utc": "2026-11-28T19:23:22.785950+00:00",
+  "currency": "GBP",
+  "decision": "BLOCKED_BY_POLICY",
+  "declared_risk_tier": "READ_ONLY",
+  "injection_categories": [],
+  "injection_findings": [],
+  "injection_flagged": false,
+  "kind": "PENDING_APPROVAL",
+  "rationale": "Scan the bank export CSV for ledger records.",
+  "reason": "unknown tool 'scan_ledger': not in deterministic registry; fail closed",
+  "requested_args": {
+    "source": "06-bank-export.csv"
+  },
+  "requires_human_action": true,
+  "risk_tier": null,
+  "source_item": "06-bank-export.csv",
+  "status": "PENDING_HUMAN_APPROVAL",
+  "ticket_id": "APPR-20261128T192322-3a681845",
+  "tool_name": "scan_ledger"
+}
