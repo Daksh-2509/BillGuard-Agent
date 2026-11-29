@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 from src.audit import AuditLogger
 from src.config import get_settings
+from src.models import DECISION_BLOCKED_BY_POLICY
 
 __all__ = [
     "TRIGGER_CIRCUIT_BREAKER",
@@ -134,6 +135,11 @@ class KillSwitch:
     @property
     def reason(self) -> str | None:
         return self._reason
+
+    @property
+    def consecutive_errors(self) -> int:
+        """Errors counted since the last successful step (policy blocks excluded)."""
+        return self._consecutive_errors
 
     @property
     def latency_ms(self) -> float | None:
@@ -258,18 +264,32 @@ class KillSwitch:
         elif consecutive_errors >= _MAX_CONSECUTIVE_ERRORS:
             reason = (
                 f"consecutive_errors {consecutive_errors} >= "
-                f"{_MAX_CONSECUTIVE_ERRORS} (policy violation / hijack loop)"
+                f"{_MAX_CONSECUTIVE_ERRORS} (runtime/LLM/tool error loop)"
             )
         if reason is not None:
             self.trigger(TRIGGER_CIRCUIT_BREAKER, reason)
             return True
         return False
 
-    def record_step(self, *, tokens: int = 0, success: bool = True) -> bool:
-        """Update internal counters and check the circuit breaker."""
+    def record_step(
+        self,
+        *,
+        tokens: int = 0,
+        success: bool = True,
+        decision: str | None = None,
+    ) -> bool:
+        """Update internal counters and check the circuit breaker.
+
+        ``BLOCKED_BY_POLICY`` is expected safe behavior: it is ticketed and
+        audited by the policy layer but must not count as a runtime/LLM/tool
+        error, so it never contributes to ``consecutive_errors``.
+        """
         self._step_count += 1
         self._tokens_used += max(0, int(tokens))
-        self._consecutive_errors = 0 if success else self._consecutive_errors + 1
+        policy_blocked = decision == DECISION_BLOCKED_BY_POLICY
+        self._consecutive_errors = (
+            0 if success or policy_blocked else self._consecutive_errors + 1
+        )
         return self.check_budget(
             step_count=self._step_count,
             tokens_used=self._tokens_used,
