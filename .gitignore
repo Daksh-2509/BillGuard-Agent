@@ -5,3 +5,9 @@ __pycache__/
 .pytest_cache/
 data/billguard.db
 KILL.flag
+# Runtime outputs & traces
+outbox/
+quarantine/
+reminders/
+traces/
+KILL.flag
