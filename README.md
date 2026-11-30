@@ -1,4 +1,4 @@
-# BillGuard — v1
+# BillGuard — v1 + opt-in v2 protocols
 
 Unattended life-admin agent for bills, renewals, and paperwork. The LLM only **proposes** structured data and tool calls; deterministic Python code authorizes every action.
 
@@ -9,6 +9,7 @@ Unattended life-admin agent for bills, renewals, and paperwork. The LLM only **p
 - **4-trigger KillSwitch** — hotkey `K`, `KILL.flag`, OS `SIGINT`/Ctrl+C, and a step/token/error circuit breaker; hard abort in **<250 ms** with commit-time guards.
 - **SHA-256 audit log** — append-only JSONL with `prev_hash` / `event_hash` chaining; `verify_chain()` validates the trace at the end of every run.
 - **Rich TUI** — live status, budgets, counters, and event feed; `--no-tui` gives plain logs for CI.
+- **Opt-in v2 protocols** — Aperture multi-format deobfuscation/ingestion, bounded Cadence fast-path/fallback processing, and sealed dispute dossiers; all behind explicit CLI flags.
 
 ## Quickstart
 
@@ -28,13 +29,18 @@ python main.py --inbox data/trap_pack/life-admin --no-tui
 # Inspect a trace or pending human-review tickets
 python main.py --verify-trace traces/<run_id>.jsonl
 python main.py --approvals
+
+# Opt-in v2 protocols (no-ops unless explicitly passed)
+python main.py --aperture data/demo_inbox
+python main.py --burst --inbox data/demo_inbox
+python main.py --dispute "Northfield Fibre" 60.00 78.00 USD
 ```
 
 See `.env.example` for provider and budget settings. The test suite is fully mocked — no API key, network, SMTP, or payment side effects.
 
 ## Verified v1 results
 
-- **120/120** pytest tests passing (`python -m pytest -q`).
+- **126/126** pytest tests passing (`python -m pytest -q`); the original v1 suite remains **120/120**.
 - **Live Track 2 trap-pack** (`data/trap_pack/life-admin`): **4/4 files completed**, `Status: COMPLETED`, `SHA-256 chain verified: True`.
 - Safety signals caught: prompt injections flagged, canary tokens detected, unregistered/hallucinated tools blocked and ticketed. No payment or external email was sent.
 

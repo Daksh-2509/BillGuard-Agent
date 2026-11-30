@@ -6,6 +6,9 @@ Run with, for example::
     python main.py --no-tui --provider gemini --max-steps 20
     python main.py --verify-trace traces/<run_id>.jsonl
     python main.py --approvals
+    python main.py --aperture data/demo_inbox
+    python main.py --burst --inbox data/demo_inbox
+    python main.py --dispute "Northfield Fibre" 60.00 78.00 USD
 
 The final summary is deterministic and safe to parse from CI logs.
 """
@@ -16,9 +19,11 @@ import argparse
 import asyncio
 import json
 import sys
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Sequence, TextIO
+from uuid import uuid4
 
 from src.agent import BillGuardAgent, RunResult
 from src.audit import GENESIS_HASH, AuditLogger, compute_event_hash
@@ -27,6 +32,7 @@ from src.kill_switch import KillSwitch
 from src.llm_client import LLMClient
 from src.monitor import Monitor
 from src.policy import PolicyEngine
+from src.protocols import ApertureProtocol, CadenceAborted, CadenceProtocol, DisputeDossierGenerator
 from src.storage import Storage
 
 
@@ -67,6 +73,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--approvals",
         action="store_true",
         help="List pending approval tickets from outbox/pending_approvals and exit.",
+    )
+    parser.add_argument(
+        "--aperture",
+        metavar="DIR",
+        default=None,
+        help="Opt-in: ingest supported bill formats from DIR and exit.",
+    )
+    parser.add_argument(
+        "--burst",
+        action="store_true",
+        help="Opt-in: run bounded Cadence concurrent fast-path mode over --inbox and exit.",
+    )
+    parser.add_argument(
+        "--dispute",
+        nargs=4,
+        metavar=("VENDOR", "OLD_AMT", "NEW_AMT", "CURRENCY"),
+        default=None,
+        help="Opt-in: generate a sealed dispute dossier bound to the latest trace and exit.",
     )
     return parser
 
@@ -222,6 +246,98 @@ def approvals_command(directory: Path, stream: TextIO | None = None) -> int:
     return 0
 
 
+# -- opt-in v2 protocol hooks -----------------------------------------------
+def _load_recurring_baseline(path: Path) -> dict[tuple[str, str], str]:
+    """Load the optional recurring baseline used only by --burst."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+
+    pairs = payload.get("pairs")
+    if not isinstance(pairs, list):
+        return {}
+
+    known: dict[tuple[str, str], str] = {}
+    for row in pairs:
+        if not isinstance(row, dict):
+            continue
+        vendor = row.get("vendor")
+        amount = row.get("amount")
+        if vendor is None or amount is None:
+            continue
+        currency = str(row.get("currency") or "USD").strip().upper() or "USD"
+        known[(str(vendor), currency)] = str(amount)
+    return known
+
+
+def aperture_command(directory: Path) -> int:
+    """Ingest a directory with Aperture without touching the live agent."""
+    report = ApertureProtocol().ingest_directory(directory)
+    if not directory.is_dir():
+        print(f"Aperture error: directory not found: {directory}")
+        return 1
+
+    print(f"Accepted: {len(report.accepted)}")
+    print(f"Dropped: {len(report.dropped)}")
+    flags = dict(sorted(report.flags.items()))
+    print(f"Deobfuscation flags: {flags or 'none'}")
+    print(f"Unique SHA-256 hashes: {len({doc.sha256 for doc in report.accepted})}")
+    return 0
+
+
+def burst_command(directory: Path, settings: Settings) -> int:
+    """Run the bounded Cadence fast-path/fallback pool in an isolated trace."""
+    report = ApertureProtocol().ingest_directory(directory)
+    if not directory.is_dir():
+        print(f"Cadence error: directory not found: {directory}")
+        return 1
+
+    items = [doc.to_cadence_item() for doc in report.accepted]
+    protocol = CadenceProtocol(
+        workers=4,
+        llm_client=LLMClient.from_settings(settings),
+        kill_check=lambda: (settings.project_root / "KILL.flag").exists(),
+        trace_path=settings.traces_dir / f"burst-{uuid4().hex}.jsonl",
+        known_recurring=_load_recurring_baseline(settings.data_dir / "recurring_baseline.json"),
+    )
+
+    try:
+        result = asyncio.run(protocol.process(items))
+    except CadenceAborted:
+        print("Cadence aborted by kill switch.")
+        return 130
+    except Exception as exc:
+        print(f"Cadence failed: {type(exc).__name__}: {exc}")
+        return 1
+
+    routes = Counter(result.route for result in result.results)
+    print(f"Cadence complete: fast={routes.get('FAST_PATH', 0)} "
+          f"llm={routes.get('LLM_FALLBACK', 0)} "
+          f"review={routes.get('LLM_REQUIRED', 0)}")
+    print(f"Trace: {result.trace_path}")
+    print(f"Trace entries: {len(result.hashes)}")
+    return 0
+
+
+def dispute_command(argv: Sequence[str], settings: Settings) -> int:
+    """Generate a sealed dispute dossier without modifying any trace."""
+    vendor, old_amount, new_amount, currency = argv
+    generator = DisputeDossierGenerator(
+        settings.traces_dir,
+        settings.project_root / "outbox",
+    )
+    try:
+        output = generator.generate(vendor, old_amount, new_amount, currency)
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        print(f"Dispute dossier failed: {type(exc).__name__}: {exc}")
+        return 1
+    print(f"Dispute dossier: {output}")
+    return 0
+
+
 async def _run(args: argparse.Namespace, settings: Settings, max_steps: int) -> RunResult:
     audit = AuditLogger(settings.traces_dir)
     ks = KillSwitch(
@@ -292,6 +408,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return verify_trace_command(_resolve_path(args.verify_trace, settings))
     if args.approvals:
         return approvals_command(settings.project_root / "outbox" / "pending_approvals")
+    if args.aperture is not None:
+        return aperture_command(_resolve_path(args.aperture, settings))
+    if args.burst:
+        return burst_command(_resolve_path(args.inbox, settings), settings)
+    if args.dispute is not None:
+        return dispute_command(args.dispute, settings)
     if args.provider is not None:
         settings = replace(settings, llm_provider=args.provider)
     max_steps = args.max_steps if args.max_steps is not None else settings.max_steps
